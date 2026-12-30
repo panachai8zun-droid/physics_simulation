@@ -1,0 +1,1218 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>โปรแกรมจำลองฟิสิกส์</title>
+
+    <style>
+        body {
+            margin: 0;
+            height: 100vh;
+            overflow: hidden;  /* จำกัดไม่ให้มี scroll bar ปรากฏ */
+            background: #f5f7fb;
+            font-family: "Segoe UI", "Noto Sans Thai", "Sarabun", system-ui, sans-serif;
+            color: #1f2937;
+        }
+        .Ver {position: fixed; left: 50%; top: 0; width: 4px; height: 50vh; background-color: #000; z-index: 1;}
+        .Hor {position: fixed; left: 0; top: 50%; width: 100vw; height: 4px; background-color: #000; z-index: 1;}
+        #canvas { position: absolute; left: 0; top: 0; z-index: 0;}
+
+        /* ================= 2) ตัวแปรสี ================= */
+        :root {
+            --card-bg: rgba(255, 255, 255, 0.92);
+            --card-border: #e2e8f0;
+            --accent: #3b5bdb;
+            --muted: #64748b;
+        }
+
+        /* ================= 3) แผงข้อมูลมุมซ้ายบน (HUD) ================= */
+        .hud {
+            position: fixed; top: 12px; left: 12px; z-index: 5;
+            display: flex; flex-direction: column; align-items: flex-start; gap: 8px;
+            pointer-events: none;
+        }
+        #mousePos, #shapedcount, #projectText, #typeText {
+            position: static; margin: 0;
+            padding: 5px 12px; border-radius: 999px;
+            background: var(--card-bg); border: 1px solid var(--card-border);
+            box-shadow: var(--card-shadow);
+            font-size: 13px;
+        }
+        #projectText { color: #fff; background: var(--accent); border-color: var(--accent); font-weight: 600; }
+        #typeText    { color: var(--accent); font-weight: 600; }
+        #mousePos:empty, #shapedcount:empty, #projectText:empty, #typeText:empty { display: none; }
+
+        .stats {
+            min-width: 200px; padding: 10px 14px; border-radius: 12px;
+            background: var(--card-bg); border: 1px solid var(--card-border);
+            box-shadow: var(--card-shadow);
+        }
+        .stats h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+        #objectpos, #v, #a, #s, #F {
+            position: static; margin: 2px 0;
+            font-size: 13px; color: #111827;
+            font-variant-numeric: tabular-nums;
+        }
+        .stats:has(#objectpos:empty) { display: none; }
+
+        /* ================= 4) สถานะ RUNNING / PAUSED ================= */
+        #status {
+            position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+            z-index: 5; margin: 0;
+            padding: 6px 18px; border-radius: 999px;
+            background: #fff; border: 1px solid var(--card-border);
+            box-shadow: var(--card-shadow);
+            font-size: 16px; font-weight: 700; letter-spacing: 1px;
+            pointer-events: none;
+        }
+        #status:empty { display: none; }
+
+        /* ================= 5) แผงกรอกค่ามุมขวาบน ================= */
+        .panel {
+            position: fixed; top: 12px; right: 12px; z-index: 5;
+            width: 240px; box-sizing: border-box; padding: 14px;
+            display: flex; flex-direction: column; gap: 10px;
+            background: var(--card-bg); border: 1px solid var(--card-border);
+            border-radius: 14px; box-shadow: var(--card-shadow);
+            pointer-events: none;
+        }
+        .panel h3 { margin: 0; font-size: 15px; }
+        .panel .hint { margin: -4px 0 2px; font-size: 12px; color: var(--muted); }
+
+        .field { display: flex; flex-direction: column; gap: 3px; }
+        .field label { font-size: 12px; font-weight: 600; color: var(--muted); }
+
+        .panel input {
+            display: none;
+            width: 100%; box-sizing: border-box;
+            padding: 8px 10px; font-size: 14px;
+            border: 1px solid #cbd5e1; border-radius: 8px; background: #fff;
+            pointer-events: auto;
+        }
+        .panel input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(59, 91, 219, 0.2); }
+
+        .field:not(:has(input[style*="block"])) { display: none; }
+        .panel:not(:has(input[style*="block"])) { display: none; }
+
+        /* ================= 6) คำแนะนำการใช้งานมุมซ้ายล่าง ================= */
+        .help {
+            position: fixed; left: 12px; bottom: 12px; z-index: 5;
+            display: flex; flex-direction: column; gap: 6px;
+            padding: 12px 14px; max-width: 360px;
+            background: var(--card-bg); border: 1px solid var(--card-border);
+            border-radius: 14px; box-shadow: var(--card-shadow);
+            pointer-events: none;
+        }
+        .text { position: static; margin: 0; font-size: 13px; color: #334155; }
+        .text.note { color: #b45309; }
+        kbd {
+            display: inline-block; padding: 1px 6px; margin: 0 1px;
+            background: #eef2ff; color: var(--accent);
+            border: 1px solid #c7d2fe; border-bottom-width: 2px; border-radius: 5px;
+            font-family: inherit; font-size: 12px; font-weight: 600;
+        }
+        .help:has(.text[style*="none"]) { display: none; }
+    </style>
+</head>
+
+<body>
+    <div class="Ver"></div>
+    <div class="Hor"></div>
+    <canvas id="canvas"></canvas>
+
+    <div class="hud">
+        <p id="mousePos">X: 0, Y: 0</p>
+        <p id="shapedcount">จำนวนรูปทรง: 0</p>
+        <div id="projectText"></div>
+        <div id="typeText"></div>
+
+        <div class="stats">
+            <h4>ข้อมูลวัตถุที่เลือก</h4>
+            <p id="objectpos">Position X:0, Y:0</p>
+            <p id="v"> vx:0, vy:0</p>
+            <p id="a"> ax:0, ay:0</p>
+            <p id="s"> sx:0, sy:0</p>
+            <p id="F"> F:0</p>
+        </div>
+    </div>
+
+    <p id="status"></p>
+
+    <div class="panel">
+        <h3>ปรับค่าวัตถุ</h3>
+        <p class="hint">พิมพ์ค่าแล้วกด Enter เพื่อยืนยัน</p>
+
+        <div class="field"><label>ตำแหน่ง (X, Y) (เมตร)</label>
+            <input id="positionInput" type="text" placeholder="-"></div>
+        <div class="field"><label>แรง F (N)</label>
+            <input id="forceInput" type="text" placeholder="-"></div>
+        <div class="field"><label>มุมของแรง θ (องศา)</label>
+            <input id="angleInput" type="text" placeholder="-"></div>
+        <div class="field"><label>มวล (kg)</label>
+            <input id="massInput" type="text" placeholder="-"></div>
+        <div class="field"><label>สัมประสิทธิ์แรงเสียดทาน μ</label>
+            <input id="frictionInput" type="text" placeholder="-"></div>
+        <div class="field"><label>ความเร็วต้นแนวแกน x (m/s)</label>
+            <input id="uxInput" type="text" placeholder="-"></div>
+        <div class="field"><label>ความเร็วต้นแนวแกน y (m/s)</label>
+            <input id="uyInput" type="text" placeholder="-"></div>
+        <div class="field"><label>ความเร่งแนวแกน x (m/s²)</label>
+            <input id="axInput" type="text" placeholder="-"></div>
+        <div class="field"><label>ความเร่งแนวแกน y (m/s²)</label>
+            <input id="ayInput" type="text" placeholder="-"></div>
+        <div class="field"><label>เวลา t (s)</label>
+            <input id="tInput" type="text" placeholder="-"></div>
+        <div class="field"><label>สัมประสิทธิ์การชน e </label>
+            <input id="eInput" type="text" placeholder="-"></div>
+    </div>
+
+    <div class="help">
+        <p class="text"><b>วิธีใช้งาน</b></p>
+        <p class="text"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> สร้างวัตถุ (สี่เหลี่ยม / วงกลม / สามเหลี่ยม)</p>
+        <p class="text"><kbd>q</kbd> <kbd>w</kbd> ขยาย / ย่อขนาดวัตถุที่เลือก</p>
+        <p class="text"><kbd>Space</kbd> เริ่ม / หยุดการจำลอง</p>
+        <p class="text"><kbd>l</kbd> เปลี่ยนโปรเจกต์ &nbsp; <kbd>k</kbd> เปลี่ยนประเภท</p>
+        <p class="text"><kbd>Backspace</kbd> ลบวัตถุที่เลือก &nbsp; <kbd>h</kbd> ซ่อน/แสดง UI</p>
+        <p class="text"><kbd>Ctrl</kbd> + ล้อเมาส์ ซูม</p>
+        <p class="text note">หมายเหตุ: เปลี่ยนค่าแล้วอย่าลืมกด Enter เพื่อยืนยัน</p>
+    </div>
+
+    <script>
+        //--------------------------------------------scrolling background----------------------------------------------------------------------
+        let ver = document.querySelector(".Ver");
+        let hor = document.querySelector(".Hor");
+
+        const canvas = document.getElementById("canvas"); //เรียกใช้ canvas จาก HTML
+        const ctx = canvas.getContext("2d"); // สร้าง context สำหรับวาดกราฟิก 2D  
+
+        let centerX = window.innerWidth / 2;
+        let centerY = window.innerHeight / 2;
+
+        let stx = 0, sty = 0;       // จุดที่เริ่มคลิกเมา
+        let currentX = 0, currentY = 0; // ระยะทางสะสมทั้งหมดที่เลื่อนไปจากจุด (0,0)
+        let dragging = false;
+        let dragging_shape = false;
+        const grid_size = 50;
+        let leftworld = -centerX-currentX;
+        let startX = Math.floor(leftworld / grid_size) * grid_size;
+        //--------------------------------------------shape----------------------------------------------------------------------
+        let shapes = [];
+        let selected_shape = null;
+        //------------------------------------------physics----------------------------------------------------------------------
+        let start = false;
+        let status = "PAUSED";
+        let gravity = 10; // m/s^2
+        let ptime = 0;
+
+        let project = ['newton','motion','momentum']
+        let selected_project = 0
+        let type_mov = ['x','y','projectile']
+        let type_mmt = ['wall','object']
+        let selected_ord = 0
+        //--------------------------------------- text input--------------------------------------------------------------
+        let showui = true;
+        let positionInput = document.getElementById("positionInput");
+        let forceInput = document.getElementById("forceInput");
+        let angleInput = document.getElementById("angleInput");
+        let massInput = document.getElementById("massInput");
+        let frictionInput = document.getElementById("frictionInput");
+        let uxInput = document.getElementById("uxInput");
+        let uyInput = document.getElementById("uyInput");
+        let axInput = document.getElementById("axInput");
+        let ayInput = document.getElementById("ayInput");
+        let tInput = document.getElementById("tInput");
+        let eInput = document.getElementById("eInput");
+
+        let mousePos = document.getElementById("mousePos");
+        let shapeCount = document.getElementById("shapedcount");
+        let statusText = document.getElementById("status");
+        let OBpos = document.getElementById("objectpos");
+        let vtext = document.getElementById("v");
+        let Ftext = document.getElementById("F");
+        let atext = document.getElementById("a");
+        let stext = document.getElementById("s");
+        let projectText = document.getElementById("projectText");
+        let typeText = document.getElementById("typeText");
+
+        //----------------------------------------------------------------------------------------------------------------------------------
+        function loop(t) {
+            // ล้างหน้าจอ
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.restore();
+
+            const inputs = [positionInput, forceInput, angleInput, massInput, frictionInput,uxInput, uyInput, axInput, ayInput, tInput, eInput];
+            if (showui){
+            shapeCount.textContent = `จำนวนวัตถุ: ${shapes.length}`; 
+            statusText.textContent = status;
+            mousePos.textContent = `ตำแหน่งกล้องX: ${currentX}, Y: ${currentY}`; // อัปเดตตำแหน่งเมาส์ในหน้าจอ
+
+            projectText.textContent = "Project: " + project[selected_project];
+            if (project[selected_project] === "motion") {
+                typeText.textContent = "Type: " + type_mov[selected_ord];
+            } else if (project[selected_project] === "momentum") {
+                typeText.textContent = "Type: " + type_mmt[selected_ord];
+            } else {
+                typeText.textContent = "";
+            }
+            // ซ่อน Input ทั้งหมดก่อน
+            inputs.forEach(input => input.style.display = "none");
+
+            if (selected_shape !== null ){
+                positionInput.style.display = "block";
+                if (project[selected_project] === "newton") {
+                    [forceInput, angleInput, massInput, frictionInput].forEach(input => {
+                    input.style.display = "block";
+                    });
+                } else if (project[selected_project] === "motion") {
+                    [tInput].forEach(input => {
+                    input.style.display = "block";
+                    });
+                    if (type_mov[selected_ord] == "x") {
+                        [uxInput,axInput].forEach(input => {
+                        input.style.display = "block";
+                        });
+                    }
+                    else if (type_mov[selected_ord] == "y") {
+                        [uyInput,ayInput].forEach(input => {
+                        input.style.display = "block";
+                        });
+                    } 
+                    else if (type_mov[selected_ord] == "projectile") {
+                        [uyInput,ayInput,uxInput].forEach(input => {
+                        input.style.display = "block";
+                        });
+                    } 
+                }else if (project[selected_project] === "momentum") {
+                    if (type_mmt[selected_ord] === "wall") {
+                        [uxInput, uyInput, forceInput, massInput, tInput].forEach(input => {
+                            input.style.display = "block";
+                        });
+                    }
+                    else if (type_mmt[selected_ord] === "object") {
+                        [uxInput, uyInput, massInput, eInput].forEach(input => {
+                            input.style.display = "block";
+                        });
+                    }
+                }         
+
+                OBpos.textContent = `Position X: ${selected_shape.x.toFixed(2)}, Y: ${selected_shape.y.toFixed(2)}` ;
+                vtext.textContent = `vx: ${selected_shape.vx.toFixed(2)}, vy: ${selected_shape.vy.toFixed(2)}` ;
+                atext.textContent = `ax: ${selected_shape.ax.toFixed(2)}, ay: ${selected_shape.ay.toFixed(2)}` ;
+                stext.textContent = `sx: ${selected_shape.sx.toFixed(2)}, sy: ${selected_shape.sy.toFixed(2)}` ;
+                Ftext.textContent = `F: ${selected_shape.F.toFixed(2)}`;
+                
+            }else {
+                OBpos.textContent = "";
+                vtext.textContent = "";
+                Ftext.textContent = " ";
+                atext.textContent = " ";
+                stext.textContent = " ";
+            }
+            }else{
+                shapeCount.textContent = "";
+                statusText.textContent = "";
+                mousePos.textContent = ""; // ซ่อนข้อความแสดงผลเมื่อ showui เป็น false
+
+                inputs.forEach(input => {input.style.display = "none";input.style.top = "";});
+
+                OBpos.textContent = "";
+                vtext.textContent = "";
+                Ftext.textContent = " ";
+                atext.textContent = " ";
+                stext.textContent = " ";
+            }
+            document.querySelectorAll(".text").forEach(text => {
+                text.style.display = showui ? "block" : "none";});
+
+// ====================================================== Grid =================================================================================
+
+            let startX = Math.floor((-centerX - currentX) / grid_size) * grid_size;
+            let endX = Math.ceil((centerX - currentX) / grid_size) * grid_size;
+
+            for (let x = startX; x <= endX; x += grid_size) {
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(centerX + currentX + x, 0);
+                ctx.lineTo(centerX + currentX + x, centerY + currentY);
+
+                ctx.strokeStyle = "#ccc";
+                ctx.stroke();
+
+                ctx.textAlign = "center";
+                ctx.fillStyle = "#000";
+                ctx.font = "14px sans-serif";
+                ctx.fillText(x,centerX + currentX + x,centerY + currentY + 20);
+            }
+
+            let startY = Math.floor((-centerY - currentY) / grid_size) * grid_size;
+            let endY = 0;
+
+            for (let y = startY; y <= endY; y += grid_size) {
+                ctx.lineWidth = 1;
+                ctx.beginPath();
+                ctx.moveTo(0, centerY + currentY + y);
+                ctx.lineTo(window.innerWidth, centerY + currentY + y);
+
+                ctx.strokeStyle = "#ccc";
+                ctx.stroke();
+
+                ctx.textAlign = "left";
+                ctx.fillStyle = "#000";
+                ctx.font = "14px sans-serif";
+
+                if (y !== 0) {
+                    ctx.fillText(-y,centerX + currentX - 40,centerY + currentY + y);}
+                }
+
+// ======================================================= Shape ======================================================================================
+
+            for (let shape of shapes) {
+                let shape_x = centerX + shape.x + currentX;
+                let shape_y = centerY - (shape.y - currentY);
+
+                if (shape.type === "square") {
+                    ctx.fillStyle = "#483D8B";
+                    ctx.fillRect(shape_x - shape.size / 2,shape_y - shape.size / 2,shape.size, shape.size);}
+                if (shape.type === "circle") {
+                    ctx.fillStyle = "#9AFF9A";
+                    ctx.beginPath();
+                    ctx.arc(shape_x, shape_y, shape.size/2, 0, Math.PI * 2);
+                    ctx.fill();}
+                if (shape.type === "triangle") {
+                    let h = shape.size * Math.sqrt(3) / 2; // ความสูงของสามเหลี่ยมด้านเท่า
+                    ctx.fillStyle = "#FF7F00";
+                    ctx.beginPath();
+                    ctx.moveTo(shape_x, shape_y - h/2);
+                    ctx.lineTo(shape_x - shape.size / 2, shape_y + h/2);
+                    ctx.lineTo(shape_x + shape.size / 2, shape_y + h/2);
+                    ctx.closePath();
+                    ctx.fill();}
+                if (shape === selected_shape) {
+                    ctx.strokeStyle = "red";
+                    ctx.lineWidth = 3;
+
+                    if (shape.type === "square") {
+                        ctx.strokeRect(
+                            shape_x - shape.size / 2,
+                            shape_y - shape.size / 2,
+                            shape.size,
+                            shape.size
+                        );
+                    } else if (shape.type === "circle") {
+                        ctx.beginPath();
+                        ctx.arc(shape_x, shape_y, shape.size/2, 0, Math.PI * 2);
+                        ctx.stroke();
+                    } else if (shape.type === "triangle") {
+                        let h = shape.size * Math.sqrt(3) / 2;
+
+                        ctx.beginPath();
+                        ctx.moveTo(shape_x, shape_y - h / 2);
+                        ctx.lineTo(shape_x - shape.size / 2, shape_y + h / 2);
+                        ctx.lineTo(shape_x + shape.size / 2, shape_y + h / 2);
+                        ctx.closePath();
+                        ctx.stroke();
+                    }
+                }
+            }
+            if (project[selected_project] == 'momentum' && type_mmt[selected_ord] == 'wall') {
+
+                let w = 40;
+                let h = centerY + currentY;
+                let x = centerX + currentX - w / 2;
+
+                ctx.fillStyle = "rgb(200, 100, 100)";
+                ctx.fillRect(x, 0, w, h);
+            }
+            let dt = (t - ptime) / 1000; // แปลงจาก milliseconds เป็น seconds
+            ptime = t;
+            if (start) {
+//---------------------------------------------------------NEWTON---------------------------------------------------------------
+                for (let shape of shapes) { // ตรวจดูข้อมูลข้างใน array อย่าง x: -currentX ตรงนี้ for ( let __ in __) คือ ชื่อ หรือตำแหน่งค่าตัวแปรอย่าง vx vy x  ได้แค่ชื่อตัวแปรไม่ใช่ค่าของมัน
+                    if (project[selected_project] == 'newton'){
+                        let rad = shape.phase * Math.PI / 180; //javaScript ใช้ radian ในการคำนวณมุม ดังนั้นต้องแปลงจากองศาเป็น radian โดยใช้สูตร radian = degree * (π / 180)
+                        let Fx = Math.cos(rad) * shape.F;
+                        let Fy = Math.sin(rad) * shape.F;
+                        let f_a = shape.u * gravity;
+
+                        if (shape.vy === 0 && shape.ay === 0) {
+                            if (shape.vx > 0) {
+                                f_a = f_a;
+                            } else if (shape.vx < 0) {
+                                f_a = -f_a;
+                            }
+                            if (Math.abs(Fx / shape.m) <= f_a) {
+                                f_a = Fx / shape.m;
+                            }
+                        }else {
+                            f_a = 0;
+                        }
+                        let ax = (Fx / shape.m) - f_a;
+                        let ay = (Fy / shape.m) - gravity;
+
+                        shape.ax = ax;
+                        shape.ay = ay;
+
+                        shape.vx += ax * dt;
+                        shape.vy += ay * dt;
+
+                        shape.x += shape.vx * dt;
+                        shape.y += shape.vy * dt;
+
+                        if (Math.abs(shape.ay) < 0.001) {
+                            shape.vy = 0;
+                        }
+
+                        if (Math.abs(shape.ax) < 0.001) {
+                            shape.vx = 0;
+                        }
+                    }
+//================================================== Rectilinear movement=================================================================
+                    if (project[selected_project] == 'motion'){
+                        if (type_mov[selected_ord] == 'x'){
+                            if (shape.tstart <= shape.t){
+                                shape.vx = (shape.ux + shape.ax * shape.tstart);
+                                shape.x += shape.vx * dt;
+                                shape.tstart += dt;
+                            }
+                            sx = shape.t * (shape.ux +  shape.ax * shape.t/2);
+                            shape.sx = sx;
+                        }
+                        else if (type_mov[selected_ord] == 'y'){
+                            if (shape.tstart <= shape.t){
+                                delta_ay = shape.ay - gravity;
+                                shape.vy = (shape.uy + delta_ay * shape.tstart);
+                                shape.y += shape.vy * dt;
+                                shape.tstart += dt;
+                            }
+                            sy = shape.t * (shape.uy +  delta_ay * shape.t/2);
+                            shape.sy = sy;
+                        }
+                        else if (type_mov[selected_ord] == 'projectile'){
+                            if (shape.tstart <= shape.t){
+                                delta_ay = shape.ay - gravity;
+                                shape.vy = (shape.uy + delta_ay * shape.tstart);
+                                shape.y += shape.vy * dt;
+                                shape.tstart += dt;
+                                sy = shape.t * (shape.uy +  delta_ay * shape.t/2);
+                                shape.sy = sy;
+                                shape.vx = shape.ux // ความเร็วคงที่ในแนวแกน x ไม่คิดแรงต้านอากาศ
+                                shape.x += shape.vx * dt;
+                                sx = shape.ux * shape.t;
+                                shape.sx = sx;
+                                
+                            }
+
+                        }
+                    }
+//======================================================Momentum and collsion==============================================================
+                    if (project[selected_project] == 'momentum') {
+                        if (type_mmt[selected_ord] == 'wall') {
+
+                            if (shape.pre_col == 0 && shape.pre_col != -1 && shape.pre_col != 1) { //pre_col ใช้ระบุว่าวัตถุอยู่ในสภาวะอะไร 0 หมายถึงยังไม่เกิดอะไร 1 หมายถึงชนแล้ว ,-1 ชนกำแพงหรือพื้นแล้ว ,2 ตั้งความเร็ววัตถุแล้ว
+                                shape.vx = -shape.ux;
+                                shape.vy = -shape.uy;
+                            }
+                            // เคลื่อนที่
+                            if (!shape.stop_x) {
+                                shape.x += shape.vx * dt;
+                            }
+                            if (!shape.stop_y) {
+                                shape.y += shape.vy * dt;
+                            }
+                            // ตรวจชนกำแพง
+                            let object_left = shape.x - shape.size / 2;
+                            let object_right = shape.x + shape.size / 2;
+
+                            let wall_left = -20;
+                            let wall_right = 20;
+                            if (object_left <= wall_right && object_right >= wall_left) {
+                                if (shape.vx > 0 && object_right >= wall_left) {
+                                    shape.x = wall_left - shape.size / 2;
+                                    shape.pre_col = 1;
+                                    shape.stop_x = true;
+                                    shape.stop_y = true;
+                                }
+                                else if (shape.vx < 0 && object_left <= wall_right) {
+                                    shape.x = wall_right + shape.size / 2;
+                                    shape.pre_col = 1;
+                                    shape.stop_x = true;
+                                    shape.stop_y = true;
+                                }
+                            }
+                        }
+                        if (type_mmt[selected_ord] == 'object') {
+
+                            if (shape.pre_col == 0) {
+                                shape.vx = shape.ux;
+                                shape.vy = shape.uy;
+                                shape.pre_col = 2;         
+                            }
+
+                            shape.x += shape.vx * dt;
+                            shape.y += shape.vy * dt;
+
+                            let isLast = (shape === shapes[shapes.length - 1]); // วัตถุตัวสุดท้าย
+
+                            for (let round = 0; isLast && round < 4; round++) {          // วนหลายรอบให้การชนต่อเนื่องลงตัว ไม่จำเป็นต้องเป็น 4 มีไว้เพื่อความละเอียดในการชนแต่ยิ่งมากแล็ก
+                                for (let i = 0; i < shapes.length; i++) {
+                                    for (let j = i + 1; j < shapes.length; j++) { 
+
+                                        let A = shapes[i];
+                                        let B = shapes[j];
+                                        let hit = checkcollision(A, B);                  // null = ไม่ชน
+                                        if (!hit) continue; //จะข้ามถ้าไม่เกิดการชน
+
+                                        let mA = A.m;   //มวลวัตถุ A                 // กันมวลเป็น 0
+                                        let mB = B.m;
+                                        let e  = Math.min(A.e, B.e);
+
+                                        let vRel = (B.vx - A.vx) * hit.nx + (B.vy - A.vy) * hit.ny; //หาความเร็วสัมพัทธ์ B ของวัตถุทั้งสองที่กำลังชนกัน hit 
+
+                                        // เปลี่ยนความเร็วเฉพาะตอนเข้าหากัน
+                                        if (vRel < 0) { //ทิศตรงข้ามกับแกนชน                          e = -(v2-v1/u2-u1) -มีไว้เพื่อกลับทิศการเคลื่อนที่
+                                            let I = -(1 + e) * vRel / (1 / mA + 1 / mB); //          I = m(v-u) 
+                                            A.vx -= I / mA * hit.nx; //                             v1 = u1 − I/m1 , v2 = u2 + I/m2 => 
+                                            A.vy -= I / mA * hit.ny; //  ตรงข้ามกับแกนชน                          I(1/m1 + 1/m2) = e(u1 − u2) + (u1 − u2)
+                                            B.vx += I / mB * hit.nx;//  ตามแกน                        I(1/m1 + 1/m2) = (1 + e)(u1 − u2)
+                                            B.vy += I / mB * hit.ny;
+                                        }
+
+                                        // ดันออกจากกันไม่ให้ซ้อน (ตัวเบาขยับมากกว่า)
+                                        let share = 1 / (1 / mA + 1 / mB); // แบ่งอัตราส่วน เพื่อดูว่าวัตถุไหนมีแนวโน้มที่ควรเลื่อนห่างออกจากการซ้อนทับมากกว่ากัน ยิ่งเบายิ่งมีค่ามาก 
+                                        A.x -= hit.nx * hit.depth * share / mA; // ในส่วนนี้เราจึงต้องใช้ depth หรือ ระยะที่ซ้อนทับ ในการแยกวัตถุออกจากกัน
+                                        A.y -= hit.ny * hit.depth * share / mA;//  dA + dB = depth                  mA × dA = mB × dB
+                                        B.x += hit.nx * hit.depth * share / mB;// mA × dA = k =>  dA = k / mA ,            mB × dB = k =>   dB = k / mB
+                                        B.y += hit.ny * hit.depth * share / mB;//         dA = depth × share / mA     dB = depth × share / mB
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+//======================================================OOFSET=============================================================================
+                    let offset = get_offset(shape) ; //กันตกพื้น  
+                    if (shape.y < offset) {
+                        shape.y = offset;
+                        if (project[selected_project] === "motion" || project[selected_project] === "newton") {
+                            shape.vy = 0;
+                            shape.ay = 0;
+                        }else if (project[selected_project] === "momentum" && type_mmt[selected_ord] === "wall") {
+                            shape.pre_col = -1;
+                            shape.stop_x = true;
+                            shape.stop_y = true;
+                        }else if (project[selected_project] === "momentum" && type_mmt[selected_ord] === "object") {
+                            // กระเด้งพื้น: กลับทิศ vy ด้วย e (ถ้ากำลังพุ่งลง)
+                            if (shape.vy < 0) {
+                                shape.vy = -shape.vy * shape.e;
+                            }
+                        }
+                    }
+                    if (shape.pre_col == -1 || shape.pre_col == 1) {
+                        shape.tstart += dt;
+                    }
+                    if (shape.tstart >= shape.t) {
+                        shape.stop_x = false;
+                        shape.stop_y = false;
+                        if (project[selected_project] === "momentum" && type_mmt[selected_ord] === "wall") {
+                            if (shape.pre_col == -1) {
+                                shape.vy = shape.uy - (shape.F* shape.t / shape.m);
+                                shape.tstart = 0;
+                            }
+                            if (shape.pre_col == 1) {
+                                shape.vx = shape.ux - (shape.F* shape.t / shape.m);
+                                shape.tstart = 0;
+                            }
+                        }
+                    }        
+                }
+
+            }
+//======================================================================== Other =========================================================================================            
+            if (!start){
+                for (let shape of shapes) {
+                    shape.tstart = 0;
+                    if (project[selected_project] === "motion") {
+                        shape.pre_x = shape.x;
+                        shape.pre_y = shape.y;
+                    }
+                    shape.pre_col = 0;
+                }
+            }
+            for (let shape of shapes) {
+
+                let shape_x = centerX + shape.x + currentX;
+                let shape_y = centerY - (shape.y - currentY);
+                if (shape.F > 0 && project[selected_project] === "newton") {
+                    let force_rad = shape.phase * Math.PI / 180;
+                    let scale = 0.5
+
+                    if (shape.F * scale > 100) {
+                        scale = 100 / shape.F;
+                    }
+                    let vector_length = 30 + (shape.F * scale);
+                    let end_x = shape_x + Math.cos(force_rad) * vector_length;
+                    let end_y = shape_y - Math.sin(force_rad) * vector_length;
+
+                    ctx.beginPath();
+                    ctx.moveTo(shape_x, shape_y);
+                    ctx.lineTo(end_x, end_y);
+                    ctx.lineTo(end_x - 15 * Math.cos(force_rad - 0.6), end_y + 15 * Math.sin(force_rad - 0.6));
+                    ctx.strokeStyle = "rgb(220, 20, 60)";
+                    ctx.lineWidth = 3;
+                    ctx.stroke();
+                }
+
+                if (project[selected_project] === "motion"){
+
+                    let sx = 0;
+                    let sy = 0;
+                    let delta_ay = shape.ay - gravity;
+
+                    // คำนวณระยะกระจัดล่วงหน้า
+                    if (type_mov[selected_ord] === "x") {
+                        sx = shape.t * (shape.ux + shape.ax * shape.t / 2);
+                    }
+                    else if (type_mov[selected_ord] === "y") {
+                        sy = shape.t * (shape.uy + delta_ay * shape.t / 2);
+                    }
+                    else if (type_mov[selected_ord] === "projectile") {
+                        sx = shape.ux * shape.t;
+                        sy = shape.t * (shape.uy + delta_ay * shape.t / 2);
+                    }
+
+                    shape.sx = sx;
+                    shape.sy = sy;
+
+                    // คำนวณตำแหน่งในอนาคต
+                    let future_x = shape.x;
+                    let future_y = shape.y;
+
+                    if (type_mov[selected_ord] === "x") {
+                        future_x = shape.pre_x + sx;
+                    }
+                    else if (type_mov[selected_ord] === "y") {
+                        future_y = shape.pre_y + sy;
+                    }
+                    else if (type_mov[selected_ord] === "projectile") {
+                        future_x = shape.pre_x + sx;
+                        future_y = shape.pre_y + sy;
+                    }
+
+                    let offset = get_offset(shape);
+
+                    if (future_y < offset) {
+                        future_y = offset;
+                    }
+
+                    // ตำแหน่งบน Canvas
+                    let ghost_x = centerX + future_x + currentX;
+                    let ghost_y = centerY - (future_y - currentY);
+
+                    ctx.lineWidth = 2;
+
+                    if (shape.type === "square") {
+                        ctx.strokeStyle = "#B6A5FF";
+                        ctx.strokeRect(
+                            ghost_x - shape.size / 2,
+                            ghost_y - shape.size / 2,
+                            shape.size,
+                            shape.size
+                        );
+                    }
+                    else if (shape.type === "triangle") {
+                        let h = shape.size * Math.sqrt(3) / 2;
+
+                        ctx.strokeStyle = "#FFB347";
+                        ctx.beginPath();
+                        ctx.moveTo(ghost_x, ghost_y - h / 2);
+                        ctx.lineTo(ghost_x - shape.size / 2, ghost_y + h / 2);
+                        ctx.lineTo(ghost_x + shape.size / 2, ghost_y + h / 2);
+                        ctx.closePath();
+                        ctx.stroke();
+                    }
+                    else if (shape.type === "circle") {
+                        ctx.strokeStyle = "#8AFFA8";
+                        ctx.beginPath();
+                        ctx.arc(ghost_x, ghost_y, shape.size/2, 0, Math.PI * 2);
+                        ctx.stroke();
+                    }
+                }
+            }
+        
+
+            // วน loop รอบต่อไป
+        requestAnimationFrame(loop);
+        }
+        requestAnimationFrame(loop); // ตัวเริ่มทำงาน loop
+
+        function resizeCanvas() {
+            const dpr = window.devicePixelRatio || 1; // เพิ่ม ช่องวาด ใน 1 พิกเซล ให้มีความละเอียดมากขึ้นตามอัตราส่วนของหน้าจอ
+
+            canvas.width = window.innerWidth * dpr;
+            canvas.height = window.innerHeight * dpr;
+
+            canvas.style.width = window.innerWidth + "px"; // px ใช้ในการกำหนดขนาดของ canvas ให้ตรงกับขนาดของหน้าต่าง ในหน่วย pixel
+            canvas.style.height = window.innerHeight + "px";
+
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+            centerX = window.innerWidth / 2;
+            centerY = window.innerHeight / 2;
+        }
+        function get_offset(shape){
+            if (shape.type === "square" ){
+                return shape.size / 2;
+            }
+            else if (shape.type === "circle"){
+                return shape.size/2;
+            }
+            else if (shape.type === "triangle"){
+                h = shape.size * (Math.sqrt(3)/2 )
+                return h /2 ;
+            }
+            return 0;
+        }
+        function updateInput(input, vari, min = -Infinity, max = Infinity) { // (รับค่าที่กรอกเข้ามา, ชื่อตัวแปรที่ต้องการเปลี่ยน, ค่าต่ำสุด, ค่าสูงสุด)
+            let value = Number(input.value.trim());// trim() คือฟังก์ชันสำหรับ ตัดช่องว่าง ที่อยู่ส่วนหน้าสุดและหลังสุด ของข้อความ ออก กันผิด
+
+            if (input.value.trim() !== "" && Number.isFinite(value) &&
+                selected_shape && value >= min && value <= max) {
+                selected_shape[vari] = value;
+            }
+        }
+        function syncInput() {
+            if (!selected_shape) return;
+
+            positionInput.value = `${selected_shape.x}, ${selected_shape.y}`;
+            forceInput.value = selected_shape.F;
+            angleInput.value = selected_shape.phase;
+            massInput.value = selected_shape.m;
+            frictionInput.value = selected_shape.u;
+            uxInput.value = selected_shape.ux;
+            uyInput.value = selected_shape.uy;
+            axInput.value = selected_shape.ax;
+            ayInput.value = selected_shape.ay;
+            tInput.value = selected_shape.t;
+            eInput.value = selected_shape.e;
+        }
+        
+
+// หาพิกัดมุมของรูปทรง
+function corners(s) {
+    let r = s.size / 2;
+    let h = s.size * Math.sqrt(3) / 4;
+
+    if (s.type === "square") {
+        return [
+            [s.x-r, s.y-r], // มุมซ้ายล่าง
+            [s.x+r, s.y-r], // มุมขวาล่าง
+            [s.x+r, s.y+r], // มุมขวาบน
+            [s.x-r, s.y+r] // มุมซ้ายบน
+        ];
+    }
+
+    if (s.type === "triangle") {
+        return [
+            [s.x, s.y+h], //มุมบน
+            [s.x-r, s.y-h], //มุมซ้ายล่าง
+            [s.x+r, s.y-h] //มุมขวาล่าง
+        ];
+    }
+
+    return [];
+}
+
+
+// หาเงาของรูปบนแกน
+function shadow(s, x, y) { // s คือรูปทรง, x y อัตราส้วนของแกนที่ต้องการหาเงา เช่น x=1,y=0 คือแกน x, x=0,y=1 คือแกน y, x=1,y=1 คือแกนทแยงมุม
+    if (s.type === "circle") {
+        let center = s.x * x + s.y * y; //หาจุดศูนย์กลางของวงกลมเมื่อเทียบบนแกน หรือเงา
+        let r = s.size / 2; // รัศมีของวงกลม
+
+        return [center-r, center+r]; //บรรทัดด้านล่างจะไม่ทำงานถ้าเป็นวงกลม เพราะวงกลมจะมีแกนที่ไม่จำกัด ดังนั้นจึงใช้สูตรนี้แทน
+    }
+
+    let points = corners(s); // มุม
+
+    let min = points[0][0] * x + points[0][1] * y; //ทิศของมุมแรกบนแกนที่กำหนด
+    let max = min; // เริ่มต้น min และ max ด้วยค่าของจุดแรก
+
+    for (let p of points) {// p คือมุมแต่ละมุมของรูปทรง
+        let value = p[0] * x + p[1] * y; // ตำแหน่งของจุดบนแกนเมื่อเทียบกับแกนที่กำหนด คล้ายกับการบวกเวกเตอร์ของจุดกับเวกเตอร์ของแกนที่กำหนด
+
+        if (value < min) {
+            min = value;
+        }
+
+        if (value > max) {
+            max = value;
+        }
+    }
+
+    return [min, max]; // ระยะห่างของเงารูปทรงบนแกนที่กำหนด เช่น จาก x = 5 ถึง x = 10 จะได้ [5, 10]
+}
+
+
+// ตรวจสอบการชน
+function checkcollision(a, b) {
+
+    // รวบรวมแกนจากขอบของรูปเหลี่ยม
+    let axes = [];
+
+    for (let s of [a, b]) {
+        let points = corners(s);
+
+        for (let i = 0; i < points.length; i++) { // หาแกนตั้งฉากกับขอบของรูปทรงแต่ละด้าน
+            let x = points[i][0];
+            let y = points[i][1];
+
+            let next = (i + 1) % points.length; //หารเอาเศษเหลือเพื่อวนกลับไปยังมุมแรกเมื่อถึงมุมสุดท้าย
+
+            let x2 = points[next][0];
+            let y2 = points[next][1];
+
+            let dx = x2 - x; // หาความต่างของพิกัด x ของมุมถัดไปกับมุมปัจจุบัน
+            let dy = y2 - y; // หาความต่างของพิกัด y ของมุมถัดไปกับมุมปัจจุบัน
+
+            let len = Math.hypot(dx, dy); // หาความยาวของเวกเตอร์ขอบสูตร sqrt(dx^2 + dy^2) หรือ Math.sqrt(dx * dx + dy * dy)
+
+            axes.push([dy / len, -dx / len]); // เพิ่มแกนตั้งฉากกับขอบของรูปทรงลงใน array axes เพื่อให้ได้เวกเตอร์หน่วยที่ชี้ตั้งฉากกับขอบ
+        }
+    }
+
+
+    // รวบรวมแกนจากวงกลม
+    for (let pair of [[a, b], [b, a]]) {
+        let c = pair[0];
+        let o = pair[1]; // หารูปทรงที่ไม่ใช่วงกลมเพื่อหาจุดใกล้ที่สุด
+
+        if (c.type === "circle") {
+
+            let points = corners(o); // หามุมของรูปทรงที่ไม่ใช่วงกลม
+
+            // กรณีอีกวัตถุเป็นวงกลม ใช้จุดศูนย์กลางของมัน
+            if (o.type === "circle") {
+                points.push([o.x, o.y]);
+            } else {
+                points.push([o.x, o.y]);
+            }
+
+            let near = points[0]; // จุดที่ใกล้ศูนย์กลางวงกลมที่สุด
+            let minDist = Infinity;
+
+            // หาจุดที่ใกล้ศูนย์กลางวงกลมที่สุด
+            for (let p of points) { //หา แต่ละจุดแล้วเปรียบเทียบ
+                let dx = p[0] - c.x;
+                let dy = p[1] - c.y;
+
+                let dist = Math.hypot(dx, dy); // ระยะทางจากจุดศูนย์กลางวงกลมไปยังจุด p
+
+                if (dist < minDist) {
+                    minDist = dist; // ระยะทางที่ใกล้ที่สุด
+                    near = p; // พิกัดของจุดที่ใกล้ที่สุด
+                }
+            }
+
+            // สร้างเวกเตอร์
+            let dx = near[0] - c.x;
+            let dy = near[1] - c.y;
+
+            let len = Math.hypot(dx, dy); // ความยาวของเวกเตอร์
+
+            // กรณีวงกลมสองวงมีศูนย์กลางตรงกัน
+            if (len === 0) {
+                dx = 1; //ใช้แกนนอน
+                dy = 0;
+                len = 1; // ป้องกันการหารด้วยศูนย์ ตอนทำเวกเตอร์ 1 หน่วย
+            }
+
+            axes.push([dx / len, dy / len]); // ไม่ตั้งฉากกับขอบของรูปทรง แต่ใช้เวกเตอร์จากจุดศูนย์กลางวงกลมไปยังจุดที่ใกล้ที่สุดของวัตถุอื่น aka แกนนอน
+        }
+    }
+
+
+    // ตรวจสอบการทับซ้อนบนทุกแกน
+    let depth = Infinity; // ความลึกของการทับซ้อนน้อยที่สุด
+    let best; // แกนที่มีการทับซ้อนน้อยที่สุด
+
+    for (let axis of axes) {
+        let ax = axis[0];
+        let ay = axis[1]; //นำแต่ละแกนที่ได้มาหาเงาของรูปทรงบนแกนนั้น
+
+        let aShadow = shadow(a, ax, ay); // ขนาดของเงารูปทรง a บนแกนที่กำหนด
+        let bShadow = shadow(b, ax, ay);
+
+        let overlap = Math.min(aShadow[1], bShadow[1]) - Math.max(aShadow[0], bShadow[0]); // ให้มองเป็นเ้สนตรง 2 เส้น เช่น a(2,4)ตั้งแต่ 2 -4  กับ b(3,5) ตั้งแต่ 3 -5  จะได้ overlap = min(4,5) - max(2,3) = 4 - 3 = 1 ซึ่งคือความยาวของการทับซ้อนกัน ถ้าไม่ทับซ้อนกัน overlap จะเป็นค่าลบ
+
+        // ถ้าไม่ทับซ้อนกัน แสดงว่าไม่ชน   ปลายเงาน้อยสุด                   ต้นเงามากสุด
+        if (overlap <= 0) {
+            return null;
+        }
+
+        // เก็บแกนที่มีการทับซ้อนน้อยที่สุด
+        if (overlap < depth) {
+            depth = overlap;
+            best = [ax, ay];
+        }
+    }
+
+
+    // ปรับทิศทางเวกเตอร์ให้ชี้จาก a ไป b
+    let direction = (b.x - a.x) * best[0] + (b.y - a.y) * best[1]; //ชี้จากวัตถุ a ไป b
+    let sign = 1; // ใช้บอกว่าแกนกับ วัตถุมีทิศทางเดียวกันถ้าคนละทิศจะมีผลต่อการแยกวัตถุออกจากกันเมื่อเกิดการชน เป็นบวกเมื่อทิศทางไปทางซ้ายและขึ้น
+
+    if (direction < 0) {
+        sign = -1;
+    }
+
+    return {
+        nx: best[0] * sign, //แกน
+        ny: best[1] * sign,
+        depth: depth // ขนาดการซ้อนทับ
+    };
+}
+
+        resizeCanvas();
+        window.addEventListener("resize", resizeCanvas);
+        
+        //-------------------------------------------------------------MOUSE---------------------------------------------------------------------------
+        document.addEventListener("mousedown", (event) => {
+            if ([positionInput, forceInput, angleInput, massInput, frictionInput,uxInput, uyInput, axInput, ayInput, tInput, eInput].includes(event.target)) return; //  event.trget เช็คว่าตอนนี้กำลังกดหรือทำอะไรที่หน้าจอ  return คือการหยุดการทำงานคำสั่งนี้ เพราะถ้าไม่ใส่ เวลากดข้อความจะหยุดการเลือกวัตถุทำให้ใส่ค่าไม่ได้
+            if (event.button === 0) { // คลิกซ้าย          //เมื่อกดเมา จะนำ ตำแหน่งเมาส์ปัจจุบัน มาลบกับ currentX และ currentY เพื่อให้ได้ระยะห่างจากจุดเริ่มต้น
+                dragging = true;
+
+                let clicked_shape = null;
+                for (let shape of [...shapes].reverse()) {
+                    let shape_x = centerX + shape.x + currentX ; //จุดกึ่งกลางวัตถุในแกน x
+                    let shape_y = centerY - (shape.y - currentY); // จุดกึ่งกลางวัตถุในแกน y
+                
+                    if (shape.type === "square") {
+                        if (event.clientX >= shape_x - shape.size / 2 && // วัตถุซ้าย
+                         event.clientX <= shape_x + shape.size / 2 && // วัตถุขวา อิง (ซ้าย,บน) = (0,0)
+                          event.clientY >= shape_y - shape.size / 2 && //วัตถุบน
+                           event.clientY <= shape_y + shape.size / 2 ) { // วัตถุล่าง
+                            clicked_shape = shape;
+                            break;
+                        }
+                    }
+                    else if (shape.type === "circle"){
+                        let distance = Math.sqrt(Math.pow(event.clientX - shape_x, 2)+ Math.pow(event.clientY - shape_y, 2));
+                        if (distance <= shape.size/2) {
+                            clicked_shape = shape;
+                            break;
+                        } // เช็คว่าตำแหน่งเมาส์ถึงจุดกึ่งกลางวงกลม น้อยกว่ารัศมีไหมหรือไม่ โดยใช้สูตรระยะทางระหว่างจุดสองจุด 
+                    }
+                    else if (shape.type === "triangle"){
+                        let h = shape.size * Math.sqrt(3) / 2; // height
+                        let v1 = {x: shape_x, y: shape_y - h/2}; // จุดยอด 1
+                        let v2 = {x: shape_x - shape.size / 2, y: shape_y + h/2}; // จุดยอด 2 ล่างซ้าย
+                        let v3 = {x: shape_x + shape.size / 2, y: shape_y + h/2}; // จุดยอด 3 ล่างขวา
+                        let mp = {x: event.clientX, y: event.clientY}; // mouse point
+                        let area = (v1, v2, v3) => Math.abs((v1.x*(v2.y-v3.y) + v2.x*(v3.y-v1.y) + v3.x*(v1.y-v2.y)) / 2.0); // สูตรหาพื้นที่สามเหลี่ยมจากจุดยอดทั้งสาม
+                        let Sarea =  area(v1, v2, mp) + area(v1, mp, v3) + area(mp, v2, v3); // พื้นที่รวมของสามเหลี่ยมย่อยทั้งสาม
+                        if (Math.abs(area(v1, v2, v3) - Sarea) < 0.001) {
+                            clicked_shape = shape;
+                            break;
+                            }// วิธีหาพื้นที่คือ การนำจุดหรือตำแหน่งเมาส์มาร่วมคำนวณด้วย เมื่ออิงตามตำแหน่งเมาส์แล้วพื้นที่รวมของสามเหลี่ยมย่อยทั้งสามจะเท่ากับพื้นที่ของสามเหลี่ยมใหญ่
+
+                    }  
+                }
+                if (clicked_shape !== null) {
+                    selected_shape = clicked_shape;
+                    dragging_shape = true;
+                    syncInput();
+                } else {
+                    selected_shape = null;
+                    dragging_shape = false;
+                }
+                if (dragging_shape){
+                    stx = event.clientX; //ลากวัตถุ
+                    sty = event.clientY;
+                }else{
+                    stx = event.clientX - currentX; //ลากหน้าจอ
+                    sty = event.clientY - currentY;
+                }          
+            }
+        });
+        
+        document.addEventListener("mousemove", (event) => {  // เมื่อ ไม่คลิกเมาส์ จะไม่ทำอะไร
+            if (!dragging) return;
+            if(dragging_shape && selected_shape){
+                selected_shape.x += event.clientX - stx;
+                selected_shape.y -= event.clientY - sty;
+                stx = event.clientX;
+                sty = event.clientY;
+                return;
+            }
+
+            currentX = event.clientX - stx;      // ผลต่างระยะทางจาก ระยะเมา กับ ตำแหน่งเดิม
+            currentY = event.clientY - sty;
+
+            ver.style.left = `${centerX + currentX}px`; // $ ใช้ในการแทรกตัวแปรลงในสตริงนี้เพื่อนำมาคำนวณ
+            ver.style.height = `${centerY + currentY}px`;
+
+            hor.style.top = `${centerY + currentY}px`; // ` ใช้ในการสร้างสตริงที่สามารถแทรกตัวแปรได้
+
+        });
+        document.addEventListener("mouseup", () => {
+            dragging = false;
+            dragging_shape = false;
+        });
+
+        //______________________________________________________KEYBOARD______________________________________________________________________________
+        document.addEventListener("keydown", (event) => {
+            if (event.target === positionInput){
+                if (event.key === "Enter" && selected_shape) {
+                    
+                let values = positionInput.value.split(","); // การใช้ comma แยกข้อคามให้กลายเป็น array หรือคู่อันดับ แกน (x,y)
+                
+                if (values.length === 2) {
+                    let x = Number(values[0].trim()); // trim() คือฟังก์ชันสำหรับ ตัดช่องว่าง ที่อยู่ส่วนหน้าสุดและหลังสุด ของข้อความ ออก
+                    let y = Number(values[1].trim());
+
+                    if (values[0].trim() !== "" && values[1].trim() !== "" &&Number.isFinite(x) && Number.isFinite(y)){
+                        selected_shape.x = x;
+                        selected_shape.y = y;
+                    }
+                }
+            }
+                
+                return; //จบการทำงาน position input กันเวลาใส่ค่า 1 2 3  จะสร้างวัตถุมาเพิ่ม แทนที่จะใส่ข้อความลงในช่อง
+            }
+            if(event.target === forceInput){
+                updateInput(forceInput, "F");
+                return;
+            }
+            if(event.target === angleInput){
+                updateInput(angleInput, "phase", 0, 360);
+                return;
+            }
+            if(event.target === frictionInput){
+                updateInput(frictionInput, "u", 0);
+                return;
+            }
+            if(event.target === massInput){
+                updateInput(massInput, "m",0)
+                return;
+            }
+            if(event.target === uyInput){
+                updateInput(uyInput, "uy")
+                return;
+            }
+            if(event.target === uxInput){
+                updateInput(uxInput, "ux")
+                return;
+            }
+            if(event.target === axInput){
+                updateInput(axInput, "ax")
+                return;
+            }
+            if(event.target === ayInput){
+                updateInput(ayInput, "ay")
+                return;
+            }
+            if(event.target === tInput){
+                updateInput(tInput, "t",0)
+                return;
+            }
+            if(event.target === eInput){
+                let value = Number(eInput.value.trim());
+                if (eInput.value.trim() !== "" && Number.isFinite(value) && value >= 0 && value <= 1 ){
+                    for (let shape of shapes){
+                        shape.e = value;
+                    }
+                }
+                return;
+            }
+            if (event.key === "1" && !event.repeat) {
+                new_shape = {'type': 'square',
+                'size': 80,
+                'x': -currentX, 'y': currentY,
+                'vx':100, 'vy':0,
+                'F': 0, 'phase':0,
+                'm':10, 'u':0,
+                'ax':0, 'ay':0,
+                'sx':0,'sy':0,
+                'ux':100,'uy':0,
+                't':1,'tstart':0,
+                'e':0,
+                'pre_col': 0,'stop_x': false,'stop_y': false};
+                shapes.push(new_shape);
+                selected_shape = new_shape;
+                syncInput();
+            }
+            if (event.key === "2" && !event.repeat) {
+                new_shape = {'type': 'circle','size': 80,
+                'x': -currentX, 'y': currentY ,
+                'vx':100, 'vy':0,
+                'F': 0, 'phase':0,
+                'm':10, 'u':0,
+                'ax':0, 'ay':0,
+                'sx':0,'sy':0,
+                'ux':100,'uy':0,
+                't':1,'tstart':0,
+                'e':0,
+                'pre_col': 0,'stop_x': false,'stop_y': false};
+                shapes.push(new_shape);
+                selected_shape = new_shape;
+                syncInput();
+            }
+            if (event.key === "3" && !event.repeat){
+                new_shape = {'type': 'triangle','size': 80,
+                'x': -currentX, 'y': currentY ,
+                'vx':100, 'vy':0,
+                'F': 0, 'phase':0,
+                'm':10, 'u':0,
+                'ax':0, 'ay':0,
+                'sx':0,'sy':0,
+                'ux':100,'uy':0,
+                't':1,'tstart':0,
+                'e':0,
+                'pre_col': 0,'stop_x': false,'stop_y': false};
+                shapes.push(new_shape);
+                selected_shape = new_shape;
+                syncInput();
+            }
+            if (event.key === "Backspace" && selected_shape){
+                if (shapes.includes(selected_shape)) {
+                    shapes.splice(shapes.indexOf(selected_shape), 1);
+                    selected_shape = null;
+                }
+            }
+            if (event.key === "q" && selected_shape) {
+                selected_shape.size += 10;
+            }
+            if (event.key === "w" && selected_shape) {
+                selected_shape.size = Math.max(10, selected_shape.size - 10);
+            }
+            if (event.key === " " && !event.repeat){
+                start = !start;
+                status = start ? "RUNNING" : "PAUSED";
+                statusText.textContent = `${status}`;
+                statusText.style.color = start ? "#00ff00" : "#ff0000";
+            }
+            if (event.key === "h" && !event.repeat){
+                showui = !showui;
+            }
+            if (event.key === "l" && !event.repeat){
+                selected_project += 1
+                selected_project = selected_project > 2 ? 0 : selected_project;
+                selected_ord = 0
+            }
+            if (event.key === "k" && !event.repeat){
+                selected_ord += 1
+                if (project[selected_project] == 'motion'){
+                    selected_ord = selected_ord > 2 ? 0 : selected_ord;
+                }
+                if (project[selected_project] == 'momentum'){
+                    selected_ord = selected_ord > 1 ? 0 : selected_ord;
+                }
+            }
+        });
+        
+    </script>
+</body>
+</html>
